@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p /workspace/sdk
-cd /workspace/sdk
+root=${SCREW_SDK:-/workspace/sdk}
+mkdir -p "$root"
+cd "$root"
 install_archive() {
   if [[ ! -f $1 ]]; then
     curl -fLsS --retry 2 "https://dl.google.com/android/repository/$1" -o "$1.part"
