@@ -15,6 +15,45 @@ final class Engine {
     final List<Screw> screws=new ArrayList<>();
     final int[] room=new int[COLORS], stored=new int[COLORS];
     int free;
+    final int[] slotColors=new int[5], trayHoles=new int[4], trayColors={-1,-1,-1,-1};
+    int[] pixels;
+    static final int EMPTY=-1, UNKNOWN=-2;
+    static final int MIN_FREE_FOR_TAP=2;
+    boolean canTap(){return board() && free>=MIN_FREE_FOR_TAP;}
+    int patchChange(Engine after,Screw target){
+        if(pixels==null || after.pixels==null || pixels.length!=after.pixels.length)return 0;
+        int changed=0;
+        for(int dy=-8;dy<=8;dy+=4)for(int dx=-8;dx<=8;dx+=4){
+            int pos=(target.y+dy)*W+target.x+dx;
+            int a=pixels[pos], b=after.pixels[pos];
+            int difference=Math.abs((a>>16&255)-(b>>16&255))+
+                Math.abs((a>>8&255)-(b>>8&255))+Math.abs((a&255)-(b&255));
+            if(difference>70)changed++;
+        }
+        return changed;
+    }
+    boolean oneTrayHoleFilled(Engine after){
+        if(free!=after.free)return false;
+        int filled=0;
+        for(int index=0;index<trayHoles.length;index++){
+            int from=trayHoles[index], to=after.trayHoles[index];
+            if(from==to)continue;
+            if(from-to!=1 || from==1 || !close(trayColors[index],after.trayColors[index]))return false;
+            filled++;
+        }
+        return filled==1;
+    }
+    boolean oneNewOccupiedSlot(Engine after){
+        if(slots!=5 || after.slots!=5 || free-after.free!=1)return false;
+        int changes=0;
+        for(int i=0;i<5;i++){
+            int from=slotColors[i],to=after.slotColors[i];
+            if(from==UNKNOWN || to==UNKNOWN)return false;
+            if(from==EMPTY && to>=0)changes++;
+            else if((from==EMPTY)!=(to==EMPTY))return false;
+        }
+        return changes==1;
+    }
     final int[] grid=new int[Navigator.COLS*Navigator.ROWS];
     static int gx(int i){return 24+(i%Navigator.COLS)*10;}
     int gy(int i){return top+(2*(i/Navigator.COLS)+1)*(bottom-top)/(2*Navigator.ROWS);}
@@ -59,22 +98,27 @@ final class Engine {
     }
     // Five sockets on the sky background, approximately 44 px apart at width 360.
     void readSlots(int[] p,int row){
+        int bestOffset=Integer.MAX_VALUE;
         for(int y=row-10;y<=row+10;y++){
             int empty=0,occupied=0;
             int[] colors=new int[COLORS];
+            int[] positions=new int[5];
+            Arrays.fill(positions,UNKNOWN);
             for(int x=92;x<=268;x+=44){
                 int i=y*W+x;
                 if(!sky(p[i-17]) || !sky(p[i+17]))continue;
-                if(socket(p,i))empty++;
+                int index=(x-92)/44;
+                if(socket(p,i)){empty++;positions[index]=EMPTY;}
                 else {
                     int c=paint(p[i]);
                     if(c>=0 && !sky(p[i]) && paint(p[i+3])==c){
-                        colors[c]++;occupied++;
+                        colors[c]++;occupied++;positions[index]=c;
                     }
                 }
             }
-            if(empty+occupied>slots || (empty+occupied==slots && empty>free)){
-                slots=empty+occupied;free=empty;
+            if(empty+occupied>slots || (empty+occupied==slots && (empty<free || (empty==free && Math.abs(y-row)<bestOffset)))){
+                slots=empty+occupied;free=empty;bestOffset=Math.abs(y-row);
+                System.arraycopy(positions,0,slotColors,0,5);
                 System.arraycopy(colors,0,stored,0,COLORS);
             }
         }
@@ -86,14 +130,21 @@ final class Engine {
             for(int y=row-7;y<=row+7;y++){
                 int i=y*W+x;
                 int c=frame(p,i-32);
-                if(c<0 || !close(frame(p,i+32),c) || sky(p[i-32]) || light(p[i])<165)continue;
+                if(c<0 || !close(frame(p,i+32),c) || (sky(p[i-32]) && (p[i-32]>>16&255)>120) || light(p[i])<165)continue;
                 int holes=0;
                 for(int d:new int[]{-11*W,12*W-14,12*W+14}){
                     if(socket(p,i+d) && light(p[i+d-10])>170 && light(p[i+d+10])>170)holes++;
                 }
-                if(holes>best){best=holes;color=c;}
+                if(holes>best){
+                    best=holes;color=c;
+                    int mid=paint(p[i-32+3*W]);
+                    if(close(c,mid) && mid==paint(p[i+32+3*W]))color=mid;
+                }
             }
-            if(best>0){room[color]+=best;trays++;}
+            if(best>0){
+                room[color]+=best;trays++;
+                trayHoles[x/92]=best;trayColors[x/92]=color;
+            }
         }
     }
     // Oblique heads have an elliptical outline and a shallow, darker cross.
@@ -122,11 +173,23 @@ final class Engine {
             int color=paint(pixel);
             if(!sky(pixel) && color>=0 && !close(color,c))surroundings|=1<<color;
         }
+        // Orange seams next to matte brown panels can form a false rim.
+        if((c==2 || c==3) && (surroundings&(1<<BROWN))!=0){
+            int baseline=0;
+            for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++)baseline+=light(p[i+u+W*v]);
+            int opposite=Integer.MIN_VALUE;
+            for(int k:new int[]{0,2,3,5}){
+                int shift=DX[k]*4/10+W*(DY[k]*4/10);
+                opposite=Math.max(opposite,Math.min(light(p[i-shift]),light(p[i+shift])));
+            }
+            if(opposite-baseline/9<16)quality=Math.min(quality,28);
+        }
         return new Screw(x,y,c,quality,surroundings);
     }
     static final int[][] RADII={{7,9},{9,7},{7,7},{9,9},{10,6},{10,10},{6,10},{11,5},{5,11}};
     static Engine scan(int[] p,int h,int boxY,int slotY,int limit){
         Engine e=new Engine();
+        e.pixels=p;
         e.top=Math.max(slotY+25,h*32/100);
         e.bottom=Math.min(limit,h*83/100);
         if(boxY<32 || boxY>=h-26 || slotY<boxY+20 || slotY>=h-20 || e.bottom<=e.top)return e;
@@ -187,7 +250,7 @@ final class Engine {
     // Simulate visible moves within a bounded search budget.
     Screw choose(){return choose(Collections.emptyList(),true);}
     Screw choose(List<Screw> blocked,boolean allowSpare){
-        if(!board() || free<1)return null;
+        if(!canTap())return null;
         List<Screw> options=new ArrayList<>();
         for(Screw s:screws)
             if(s.quality>=29 && !Navigator.near(blocked,s) && (bin(s.color)>=0 || (allowSpare && free>=2)))

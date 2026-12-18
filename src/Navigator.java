@@ -87,7 +87,7 @@ final class Navigator {
         return changed;
     }
     Viewpoint find(Engine e){
-        for(Viewpoint v:seen)if(delta(v.grid,e.grid)<24)return v;
+        for(Viewpoint v:seen)if(delta(v.grid,e.grid)<32)return v;
         return null;
     }
     static boolean near(List<Engine.Screw> list,Engine.Screw s){
@@ -130,10 +130,13 @@ final class Navigator {
             boolean stored=false;
             for(int i=0;i<Engine.COLORS;i++)
                 if(Engine.close(i,s.color) && e.stored[i]>before.stored[i] && e.free<before.free)stored=true;
-            if(!near(e.screws,s) && (filled || stored)){
+            int patch=before.patchChange(e,s);
+            boolean vacated=!near(e.screws,s) || patch>=13;
+            boolean slotConfirmed=before.oneNewOccupiedSlot(e) && patch>=10;
+            if(vacated && (filled || stored || slotConfirmed || (patch>=13 && before.oneTrayHoleFilled(e)))){
                 verifiedTaps++;seen.clear();rotations=stuck=0;report="제거 확인";recover=false;
             }else{
-                if(settling++==0){report="제거 확인 중";return false;}
+                if(settling++<2){report="제거 확인 중";return false;}
                 missedTaps++;origin.missed.add(s);
                 recover=true;report="제거 미확인";
             }
@@ -145,6 +148,7 @@ final class Navigator {
         if(!e.board() || pending!=null || e.bottom-e.top<125){report="게임판 불명";return null;}
         if(attempts>=400){report="조작 한도";return null;}
         Viewpoint view=remember(e);
+        if(e.free<Engine.MIN_FREE_FOR_TAP){report="임시 슬롯 부족";return null;}
         Engine.Screw screw=recover?null:e.choose(view.missed,false);
         if(screw!=null)return new Move(screw,screw.x,screw.y,screw.x,screw.y,65);
         if(rotations>=18 || stuck>=8){report=stuck>=8?"회전 반응 없음":"탐색 한도";return null;}

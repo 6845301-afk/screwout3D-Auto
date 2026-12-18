@@ -99,7 +99,10 @@ public class Pilot extends AccessibilityService {
         active=false;epoch++;
         Recording finished=recording;
         recording=null;
-        if(wasActive && finished!=null)try{finished.note("session_stop",null,null,null,msg);}
+        if(wasActive && finished!=null)try{
+            if(nav!=null && nav.pending!=null)finished.note("interrupted",null,null,nav.pending,msg);
+            finished.note("session_stop",null,null,null,msg);
+        }
         catch(java.io.IOException ignored){}
         if(marks!=null)marks.setVisibility(View.INVISIBLE);
         ui.removeCallbacksAndMessages(null);
@@ -129,7 +132,7 @@ public class Pilot extends AccessibilityService {
     }
     class Guard {
         int count;
-        String reason="";
+        String reason="",detail="";
         AccessibilityNodeInfo next;
         final Rect display=getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds();
         void read(AccessibilityNodeInfo n,int depth){
@@ -141,7 +144,11 @@ public class Pilot extends AccessibilityService {
                 String t=String.valueOf(n.getText()), d=String.valueOf(n.getContentDescription());
                 boolean web=String.valueOf(n.getClassName()).contains("WebView");
                 reason=Engine.risk(t+" "+d,web,r.top,r.bottom,display.height());
-                if(!reason.isEmpty())return;
+                if(!reason.isEmpty()){
+                    detail=Engine.risk((t+" "+d).replaceAll("[0-9]+","0"),web,r.top,r.bottom,display.height())+
+                        " "+r.flattenToString()+" clickable="+n.isClickable();
+                    return;
+                }
                 if(target(n) && n.isEnabled() && n.isClickable() && (Engine.advance(t)||Engine.advance(d))) next=n;
             }
             for(int i=0;i<n.getChildCount()&&reason.isEmpty();i++)read(n.getChild(i),depth+1);
@@ -151,7 +158,7 @@ public class Pilot extends AccessibilityService {
         AccessibilityNodeInfo root=getRootInActiveWindow();
         if(!target(root)){pause(root==null?"화면 접근 불가":"외부 앱");return null;}
         Guard g=new Guard();g.read(root,0);
-        if(!g.reason.isEmpty()){pause(g.reason);return null;}
+        if(!g.reason.isEmpty()){log("safety",null,null,g.detail);pause(g.reason);return null;}
         return g;
     }
     void tick(){
@@ -181,8 +188,7 @@ public class Pilot extends AccessibilityService {
                     cpu.recycle();
                     Engine e=Engine.scan(pixels,height,height*a/100,height*b/100,Math.min(height*c/100,cut*360/w));
                     int safeBottom=Math.max(0,Math.min(height*90/100,cut*360/w));
-                    java.util.Arrays.fill(pixels,safeBottom*360,pixels.length,0xff000000);
-                    ui.post(()->{if(token==epoch)act(e,w,h,pixels,height);});
+                    ui.post(()->{if(token==epoch)act(e,w,h,pixels,height,safeBottom);});
                 }catch(RuntimeException ex){onFailure(-1);}
             }
         });
@@ -239,7 +245,7 @@ public class Pilot extends AccessibilityService {
     }
     Engine previous;
     int unstable;
-    void act(Engine e,int w,int h,int[] pixels,int height){
+    void act(Engine e,int w,int h,int[] pixels,int height,int safeBottom){
         Guard g=inspect();
         if(g==null)return;
         if(g.display.width()!=w || g.display.height()!=h){pause("화면 크기 변경");return;}
@@ -249,7 +255,10 @@ public class Pilot extends AccessibilityService {
             int token=epoch;
             worker.execute(()->{
                 try{
-                    String saved=Recording.save(current,pixels,height);
+                    int[] redacted=pixels.clone();
+                    java.util.Arrays.fill(redacted,0,(height*9/100)*360,0xff000000);
+                    java.util.Arrays.fill(redacted,safeBottom*360,redacted.length,0xff000000);
+                    String saved=Recording.save(current,redacted,height);
                     ui.post(()->{
                         if(token!=epoch)return;
                         image=saved;
@@ -301,6 +310,10 @@ public class Pilot extends AccessibilityService {
             status.setText("관찰 "+e.screws.size()+" / "+e.free);
             schedule(recording!=null?700:1700);return;
         }
+        if(recording!=null && nav.pending!=null){
+            log("verification_frame",e,nav.pending,nav.report);
+            if(!active)return;
+        }
         Engine prior=previous;
         previous=e;
         if(prior==null || Navigator.delta(prior.grid,e.grid)>=24 ||
@@ -335,6 +348,9 @@ public class Pilot extends AccessibilityService {
             move=nav.plan(e);
             if(move==null){pause(nav.report);return;}
             s=null;
+        }
+        if(s!=null && (!e.canTap() || !prior.canTap())){
+            pause("임시 슬롯 부족");return;
         }
         flicker=0;
         String action=s==null?"회전":"제거";

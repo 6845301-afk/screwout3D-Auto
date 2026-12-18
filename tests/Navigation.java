@@ -39,7 +39,7 @@ final class Navigation {
         check(tap.screw!=null && tap.ms==65 && tap.x==110 && tap.y==410,"original tap");
         n.sent(a,tap);
         check(n.plan(a)==null,"pending action blocks next tap");
-        check(!n.verify(a) && n.verify(a) && n.plan(a).screw==null,"miss forces rotation");
+        check(!n.verify(a) && !n.verify(a) && n.verify(a) && n.plan(a).screw==null,"miss forces rotation");
         n.sent(a,n.plan(a));
         n.verify(b);
         check(n.plan(a).screw==null,"missed target suppressed on revisit");
@@ -52,7 +52,7 @@ final class Navigation {
         n=new Navigator();
         n.sent(a,n.plan(a));
         Engine wrong=scene(0xcc5500);wrong.room[9]=0;
-        check(!n.verify(wrong) && n.verify(wrong) && n.recover,"unrelated tray change rejected");
+        check(!n.verify(wrong) && !n.verify(wrong) && n.verify(wrong) && n.recover,"unrelated tray change rejected");
         n=new Navigator();
         a.screws.clear();a.screws.add(new Engine.Screw(100,400,0,24));
         check(n.plan(a).screw==null,"low confidence rotates");

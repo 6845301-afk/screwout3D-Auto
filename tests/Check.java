@@ -77,6 +77,9 @@ final class Check {
         check(e.choose()!=null,"spare capacity");
         e.free=1;
         check(e.choose()==null,"reserve last slot");
+        e.room[0]=1;
+        check(e.choose()==null,"low slots blocks apparent direct match");
+        e.free=2;
         e.room[0]=2;e.room[16]=1;
         check(e.choose().color==16,"finish tray first");
         check(Engine.close(23,0) && !Engine.close(-1,0),"hue boundary");

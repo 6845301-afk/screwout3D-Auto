@@ -60,4 +60,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" ScrewAuto.apk SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "Screw Auto $GITHUB_REF_NAME · 실험판" \
-            --notes "Android 11 이상. 학습 기록 ZIP 내보내기 지원. 실제 모델 학습과 실기기 검증은 미수행. v0.1.2 이하에서 처음 업그레이드할 때는 서명 변경으로 재설치가 필요합니다."
+            --notes "Android 11 이상. v0.1.3 실기기 녹화의 제거 판정 재생 검사 완료. v0.1.3과 동일한 릴리스 서명. v0.1.4 실기기 동작 미검증. 자세한 결과는 REAL-DATA-014.md를 참고하세요."

@@ -40,7 +40,7 @@ public class Main extends Activity {
         page.setPadding(42,100,42,120);
         scroll.addView(page);
         setContentView(scroll);
-        label("SCREW AUTO   /   실험판 0.1.3\n\n선택한 게임에서 접근성 서비스로 화면과 버튼 문구를 읽고 터치·회전을 실행합니다. 학습 기록을 선택하면 게임 화면과 조작 진단이 기기에 저장됩니다. 오인식으로 광고 또는 결제 화면이 열릴 수 있습니다. 구매 인증을 켜고 처음에는 관찰 모드를 사용하세요.\n");
+        label("SCREW AUTO   /   실험판 0.1.4\n\n선택한 게임에서 접근성 서비스로 화면과 버튼 문구를 읽고 터치·회전을 실행합니다. 학습 기록을 선택하면 게임 화면과 조작 진단이 기기에 저장됩니다. 오인식으로 광고 또는 결제 화면이 열릴 수 있습니다. 구매 인증을 켜고 처음에는 관찰 모드를 사용하세요.\n");
         List<String> names=new ArrayList<>(), ids=new ArrayList<>();
         for(ResolveInfo r:getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
             String name=r.loadLabel(getPackageManager()).toString(), id=r.activityInfo.packageName;

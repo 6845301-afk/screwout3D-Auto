@@ -39,9 +39,12 @@ final class Recording {
             JSONObject line=new JSONObject();
             line.put("event",event).put("mode",automatic?"auto":"manual")
                 .put("ms",SystemClock.elapsedRealtime()-start).put("session",session)
-                .put("frame",image==null?JSONObject.NULL:image).put("result",result);
+                .put("frame",image==null?JSONObject.NULL:image).put("result",result).put("schema",2);
             if(engine!=null){
-                line.put("board",engine.board()).put("free",engine.free);
+                line.put("board",engine.board()).put("free",engine.free)
+                    .put("room",new JSONArray(engine.room)).put("stored",new JSONArray(engine.stored))
+                    .put("slot_colors",new JSONArray(engine.slotColors))
+                    .put("tray_holes",new JSONArray(engine.trayHoles)).put("tray_colors",new JSONArray(engine.trayColors));
                 JSONArray candidates=new JSONArray();
                 for(Engine.Screw s:engine.screws)
                     candidates.put(new JSONArray().put(s.x).put(s.y).put(s.color).put(s.quality).put(s.surroundings));
