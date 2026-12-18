@@ -1,0 +1,64 @@
+name: Yarn Auto Android
+on:
+  push:
+    tags: ['yarn-v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      YARN_SDK: /tmp/yarn-sdk
+      YARN_ECJ: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: cd yarn-auto && bash sdk.sh
+      - run: cd yarn-auto && bash build.sh
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/yarn-v')
+        with:
+          ref: release-apks
+          path: signed-release
+          persist-credentials: false
+      - name: Verify release signing identity and payload
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/yarn-v')
+        run: |
+          set -euo pipefail
+          signed="signed-release/$GITHUB_REF_NAME/YarnAuto.apk"
+          output=$("$YARN_SDK/android-15/apksigner" verify --verbose --print-certs "$signed")
+          echo "$output"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3cad4e543a754855abcc30f5ff04263e07a4b7ffb3eb8d64104d4c50a09544bb' <<< "$output"
+          grep -Fx 'Number of signers: 1' <<< "$output"
+          "$YARN_SDK/android-15/zipalign" -c 4 "$signed"
+          python3 yarn-auto/tools/verify_payload.py yarn-auto/build/unsigned.apk "$signed"
+          cp "$signed" yarn-auto/build/YarnAuto.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YarnAuto-test
+          path: yarn-auto/build/YarnAuto.apk
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/yarn-v')
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: YarnAuto-test
+      - name: Publish verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum YarnAuto.apk > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" YarnAuto.apk SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "Yarn Auto $GITHUB_REF_NAME · 실험판" \
+            --notes "Yarn Auto 실험판. Android 11 이상. 합성 화면과 판단 엔진, APK 서명 검증 통과. 실제 게임 플레이 및 연속 스테이지 완료 미검증. 학습 모델은 포함하지 않습니다."
