@@ -40,7 +40,7 @@ public class Main extends Activity {
         page.setPadding(42,100,42,120);
         scroll.addView(page);
         setContentView(scroll);
-        label("SCREW AUTO   /   실험판 0.1.1\n\n선택한 게임에서 접근성 서비스로 화면과 버튼 문구를 읽고 터치·회전을 실행합니다. 화면은 기기 메모리에서만 분석합니다. 오인식으로 광고 또는 결제 화면이 열릴 수 있습니다. 구매 인증을 켜고 처음에는 관찰 모드를 사용하세요.\n");
+        label("SCREW AUTO   /   실험판 0.1.2\n\n선택한 게임에서 접근성 서비스로 화면과 버튼 문구를 읽고 터치·회전을 실행합니다. 화면은 기기 메모리에서만 분석합니다. 오인식으로 광고 또는 결제 화면이 열릴 수 있습니다. 구매 인증을 켜고 처음에는 관찰 모드를 사용하세요.\n");
         List<String> names=new ArrayList<>(), ids=new ArrayList<>();
         for(ResolveInfo r:getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
             String name=r.loadLabel(getPackageManager()).toString(), id=r.activityInfo.packageName;
@@ -60,6 +60,9 @@ public class Main extends Activity {
         CheckBox touch=new CheckBox(this);
         touch.setText("자동 터치 허용 (해제 시 관찰만)");
         page.addView(touch);
+        CheckBox debug=new CheckBox(this);
+        debug.setText("디버그 · 인식 색상과 점수 표시 (?는 터치 제외)");
+        page.addView(debug);
         button("1   접근성 설정 열기").setOnClickListener(v->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         button("2   동의하고 게임 열기").setOnClickListener(v->{
             try{
@@ -70,7 +73,7 @@ public class Main extends Activity {
                 if(launch==null) throw new IllegalArgumentException();
                 if(Pilot.live==null){label("접근성에서 Screw Auto를 활성화하세요.");return;}
                 prefs.edit().putString("game",id).putInt("box",a).putInt("slot",b).putInt("end",c).apply();
-                Pilot.live.arm(id,a,b,c,touch.isChecked());
+                Pilot.live.arm(id,a,b,c,touch.isChecked(),debug.isChecked());
                 startActivity(launch);
             }catch(IllegalArgumentException ex){label("게임 선택과 높이 범위(6~83%)를 확인하세요.");}
         });

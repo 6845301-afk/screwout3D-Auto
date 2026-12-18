@@ -8,8 +8,9 @@ compiler=(javac)
 if ! command -v javac >/dev/null; then compiler=(java -jar "$sdk/ecj.jar"); fi
 out=$(mktemp -d)
 mkdir -p "$out/classes" "$out/test" build
-"${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -d "$out/test" src/Engine.java tests/*.java
+"${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -d "$out/test" src/Engine.java src/Navigator.java tests/*.java
 java -ea -cp "$out/test" auto.screw.Check
+if [[ -n ${1:-} ]]; then java -ea -Djava.awt.headless=true -cp "$out/test" auto.screw.Replay "$1"; fi
 "$bt/aapt2" compile --dir res -o "$out/res.zip"
 "$bt/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o "$out/app.apk" "$out/res.zip"
 "${compiler[@]}" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$jar:$bt/core-lambda-stubs.jar" -d "$out/classes" src/*.java

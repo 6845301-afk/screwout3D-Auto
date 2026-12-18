@@ -6,13 +6,23 @@ final class Engine {
     static final int W=360, COLORS=26;
     static final class Screw {
         final int x,y,color,quality;
-        Screw(int x,int y,int color,int quality){
-            this.x=x; this.y=y; this.color=color; this.quality=quality;
+        final int surroundings;
+        Screw(int x,int y,int color,int quality){this(x,y,color,quality,0);}
+        Screw(int x,int y,int color,int quality,int surroundings){
+            this.x=x; this.y=y; this.color=color; this.quality=quality;this.surroundings=surroundings;
         }
     }
     final List<Screw> screws=new ArrayList<>();
     final int[] room=new int[COLORS], stored=new int[COLORS];
     int free;
+    final int[] grid=new int[Navigator.COLS*Navigator.ROWS];
+    static int gx(int i){return 24+(i%Navigator.COLS)*10;}
+    int gy(int i){return top+(2*(i/Navigator.COLS)+1)*(bottom-top)/(2*Navigator.ROWS);}
+    static int frame(int[] p,int i){
+        int a=paint(p[i]),b=paint(p[i-W*3]),c=paint(p[i+W*3]);
+        if(a>=0 && (close(a,b)||close(a,c)))return a;
+        return close(b,c)?b:-1;
+    }
     static int hue(int p){
         int r=p>>16&255,g=p>>8&255,b=p&255;
         int m=Math.max(r,Math.max(g,b)), d=m-Math.min(r,Math.min(g,b));
@@ -75,8 +85,8 @@ final class Engine {
             int best=0,color=-1;
             for(int y=row-7;y<=row+7;y++){
                 int i=y*W+x;
-                int c=paint(p[i-32]);
-                if(c<0 || paint(p[i+32])!=c || sky(p[i-32]) || light(p[i])<165)continue;
+                int c=frame(p,i-32);
+                if(c<0 || !close(frame(p,i+32),c) || sky(p[i-32]) || light(p[i])<165)continue;
                 int holes=0;
                 for(int d:new int[]{-11*W,12*W-14,12*W+14}){
                     if(socket(p,i+d) && light(p[i+d-10])>170 && light(p[i+d+10])>170)holes++;
@@ -90,28 +100,44 @@ final class Engine {
     static Screw head(int[] p,int x,int y,int rx,int ry){
         int i=y*W+x,c=paint(p[i+rx]);
         if(c<0 || sky(p[i+rx]))return null;
-        int rim=0,edge=0,shadow=0;
+        int rim=0,edge=0,shadow=0,outside=0;
         for(int k=0;k<12;k++){
             int a=p[i+DX[k]*rx/10+W*(DY[k]*ry/10)];
             int b=p[i+DX[k]*(rx+6)/10+W*(DY[k]*(ry+6)/10)];
             if(close(c,paint(a)))rim++;
+            if(!close(c,paint(b)))outside++;
             if(!close(c,paint(b)) || Math.abs(light(a)-light(b))>38)edge++;
             if(light(a)-light(p[i])>=12)shadow++;
+            if(rim<k-1 || edge<k-3 || shadow<k-5)return null;
         }
-        return rim>=10 && edge>=8 && shadow>=6 ? new Screw(x,y,c,rim+edge+shadow):null;
+        if(rim<10 || edge<8 || shadow<6)return null;
+        // Reject a broad structure seam: the central recess must brighten again on both axes.
+        int center=light(p[i]), corners=0;
+        for(int dx=-1;dx<=1;dx+=2)for(int dy=-1;dy<=1;dy+=2)
+            if(light(p[i+dx*rx/2+W*(dy*ry/2)])>center+8)corners++;
+        int quality=rim+edge+shadow-(outside<5?9:0)-(corners<2?9:0);
+        int surroundings=0;
+        for(int k=0;k<12;k++){
+            int pixel=p[i+DX[k]*(rx+8)/10+W*(DY[k]*(ry+8)/10)];
+            int color=paint(pixel);
+            if(!sky(pixel) && color>=0 && !close(color,c))surroundings|=1<<color;
+        }
+        return new Screw(x,y,c,quality,surroundings);
     }
-    static final int[][] RADII={{7,9},{9,7},{7,7},{9,9},{10,6},{10,10}};
+    static final int[][] RADII={{7,9},{9,7},{7,7},{9,9},{10,6},{10,10},{6,10},{11,5},{5,11}};
     static Engine scan(int[] p,int h,int boxY,int slotY,int limit){
         Engine e=new Engine();
         e.top=Math.max(slotY+25,h*32/100);
         e.bottom=Math.min(limit,h*83/100);
-        if(boxY<32 || slotY<boxY+20 || slotY>=h-20 || e.bottom<=e.top)return e;
+        if(boxY<32 || boxY>=h-26 || slotY<boxY+20 || slotY>=h-20 || e.bottom<=e.top)return e;
         e.readSlots(p,slotY);
         e.readTrays(p,boxY);
         if(!e.board())return e;
+        for(int i=0;i<e.grid.length;i++)e.grid[i]=p[e.gy(i)*W+gx(i)];
         for(int y=e.top+16;y<e.bottom-16;y+=2)
             for(int x=20;x<W-19;x+=2){
                 if(x<39 && y>h*72/100)continue; // vertical slider
+                if(sky(p[y*W+x]) && sky(p[y*W+x+7]) && sky(p[y*W+x-7]))continue;
                 for(int[] r:RADII){
                     Screw s=head(p,x,y,r[0],r[1]);
                     if(s==null)continue;
@@ -158,21 +184,43 @@ final class Engine {
         for(int a:room) n+=a;
         return slots==5 && trays>0 && n>0 && n<=12;
     }
-    // Prefer completing trays, then direct matches. Reserve the last spare slot.
-    Screw choose(){
-        if(!board()) return null;
+    // Simulate up to three visible moves. Unknown replacement trays are never assumed.
+    Screw choose(){return choose(Collections.emptyList(),true);}
+    Screw choose(List<Screw> blocked,boolean allowSpare){
+        if(!board() || free<1)return null;
+        List<Screw> options=new ArrayList<>();
+        for(Screw s:screws)
+            if(s.quality>=29 && !Navigator.near(blocked,s) && (bin(s.color)>=0 || (allowSpare && free>=2)))
+                options.add(s);
+        options.sort((a,b)->Integer.compare((bin(b.color)>=0?100:0)+b.quality,(bin(a.color)>=0?100:0)+a.quality));
+        if(options.size()>12)options=options.subList(0,12);
+        int highest=Integer.MIN_VALUE;
         Screw best=null;
-        int max=Integer.MIN_VALUE;
-        for(Screw s:screws){
-            int b=bin(s.color);
-            if(b<0 && free<2) continue;
-            int available=0;
-            for(Screw t:screws) if(close(t.color,s.color)) available++;
-            int score=s.quality+(b<0 ? -200-10*stored[s.color] :
-                200+(available>=room[b]?100:0)-8*room[b]);
-            if(score>max){max=score;best=s;}
+        for(int i=0;i<options.size();i++){
+            int score=value(options,i,0,free,3);
+            if(score>highest){highest=score;best=options.get(i);}
         }
         return best;
+    }
+    private int value(List<Screw> options,int i,int used,int empty,int depth){
+        Screw s=options.get(i);
+        int b=bin(s.color);
+        if(b<0 && empty<2)return -10000;
+        int score=s.quality;
+        if(b>=0){
+            score+=100;
+            if(--room[b]==0)score+=120;
+        }else{
+            score-=65+stored[s.color]*10;
+            empty--;
+        }
+        int future=0;
+        used|=1<<i;
+        if(depth>1)for(int j=0;j<options.size();j++){
+            if((used&(1<<j))==0)future=Math.max(future,value(options,j,used,empty,depth-1));
+        }
+        if(b>=0)room[b]++;
+        return score+future*3/4;
     }
     static boolean advance(String label){
         return label.trim().toLowerCase(Locale.ROOT).matches("next level|next stage|다음 단계|다음 스테이지|무료 재도전|무료 다시하기|free retry|retry for free");

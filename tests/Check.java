@@ -15,6 +15,7 @@ final class Check {
         System.out.println("PASS "+name);
     }
     public static void main(String[] args){
+        Navigation.run();
         check(!Engine.scan(screen,720,110,180,650).board(),"blank");
         java.util.Arrays.fill(screen,0x9edafa);
         for(int x:new int[]{92,136,180,224,268})circle(x,184,8,0x67657a);
@@ -39,6 +40,16 @@ final class Check {
         check(e.free==5 && e.slots==5,"five empty slots");
         check(e.bottom<=696 && e.screws.stream().allMatch(t->t.y<696),"tools, banner and control exclusion");
         check(e.screws.stream().anyMatch(t->Math.abs(t.x-92)<5 && Engine.close(t.color,20)),"pink head");
+        check(e.screws.stream().anyMatch(t->t.quality>=29),"confident synthetic screw");
+        int[] model=screen.clone();
+        for(int y=370;y<450;y++) for(int x=50;x<130;x++)model[y*360+x]=0xf33ae0;
+        for(int y=408;y<=414;y++)for(int x=88;x<98;x++)model[y*360+x]=0xb730b7;
+        Engine seam=Engine.scan(model,839,117,184,755);
+        check(seam.screws.stream().noneMatch(t->t.x<130 && t.quality>=29),"same-colour panel shadow rejected");
+        check(Navigator.delta(seam.grid,e.grid)>=24,"pixel grid detects changed model");
+        int[] banner=screen.clone();
+        java.util.Arrays.fill(banner,360*790,banner.length,0x00ff00);
+        check(Navigator.delta(Engine.scan(banner,839,117,184,755).grid,e.grid)==0,"banner animation ignored");
         check(e.screws.stream().anyMatch(t->Math.abs(t.x-280)<5 && Engine.close(t.color,14)),"blue head");
         check(Engine.scan(screen,839,117,184,390).reason().equals("나사 미확인"),"raised overlay cutoff");
         circle(180,184,8,0x00ff00);
