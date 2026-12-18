@@ -42,6 +42,8 @@ public class Pilot extends AccessibilityService {
         bar=new LinearLayout(this);
         bar.setBackgroundColor(0xee162c39);
         status=new TextView(this);
+        status.setMaxEms(8);
+        status.setTextSize(12);
         status.setTextColor(Color.WHITE);
         status.setText("대기");
         bar.addView(status);
@@ -69,28 +71,43 @@ public class Pilot extends AccessibilityService {
         bar=null;status=null;game=null;
     }
     void schedule(long delay){ui.postDelayed(this::tick,delay);}
-    void fail(){
-        if(++errors>=4)pause("인식 실패");
+    void fail(){fail("캡처 실패");}
+    void fail(String msg){
+        last="";
+        status.setText(msg);
+        if(++errors>=4)pause(msg);
         else schedule(1200L*errors);
     }
-    static class Guard {
+    int controlTop(){
+        int[] pos=new int[2];
+        bar.getLocationOnScreen(pos);
+        return pos[1];
+    }
+    class Guard {
         int count;
-        boolean unsafe;
+        String reason="";
         AccessibilityNodeInfo next;
+        final Rect display=getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds();
         void read(AccessibilityNodeInfo n,int depth){
-            if(n==null || unsafe)return;
-            if(++count>250 || depth>25){unsafe=true;return;}
-            String t=String.valueOf(n.getText()), d=String.valueOf(n.getContentDescription());
-            if(Engine.danger(t+" "+d)){unsafe=true;return;}
-            if(n.isVisibleToUser() && n.isEnabled() && n.isClickable() && (Engine.advance(t)||Engine.advance(d))) next=n;
-            for(int i=0;i<n.getChildCount()&&!unsafe;i++)read(n.getChild(i),depth+1);
+            if(n==null || !reason.isEmpty() || getPackageName().contentEquals(String.valueOf(n.getPackageName())))return;
+            if(++count>500 || depth>32){reason="화면 구조 초과";return;}
+            Rect r=new Rect();
+            n.getBoundsInScreen(r);
+            if(n.isVisibleToUser()){
+                String t=String.valueOf(n.getText()), d=String.valueOf(n.getContentDescription());
+                boolean web=String.valueOf(n.getClassName()).contains("WebView");
+                reason=Engine.risk(t+" "+d,web,r.top,r.bottom,display.height());
+                if(!reason.isEmpty())return;
+                if(target(n) && n.isEnabled() && n.isClickable() && (Engine.advance(t)||Engine.advance(d))) next=n;
+            }
+            for(int i=0;i<n.getChildCount()&&reason.isEmpty();i++)read(n.getChild(i),depth+1);
         }
     }
     Guard inspect(){
         AccessibilityNodeInfo root=getRootInActiveWindow();
-        if(!target(root)){pause("게임 확인");return null;}
+        if(!target(root)){pause(root==null?"화면 접근 불가":"외부 앱");return null;}
         Guard g=new Guard();g.read(root,0);
-        if(g.unsafe){pause("위험 감지");return null;}
+        if(!g.reason.isEmpty()){pause(g.reason);return null;}
         return g;
     }
     void tick(){
@@ -101,7 +118,7 @@ public class Pilot extends AccessibilityService {
         getSystemService(ActivityManager.class).getMemoryInfo(mem);
         if(!power.isInteractive() || power.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE ||
             (battery>=0 && battery<=12) || mem.lowMemory){pause("자원 보호");return;}
-        int token=epoch,a=box,b=slot,c=end;
+        int token=epoch,a=box,b=slot,c=end,cut=controlTop();
         takeScreenshot(Display.DEFAULT_DISPLAY,worker,new TakeScreenshotCallback(){
             public void onFailure(int code){ui.post(()->{if(token==epoch)fail();});}
             public void onSuccess(ScreenshotResult result){
@@ -118,7 +135,7 @@ public class Pilot extends AccessibilityService {
                     int[] pixels=new int[360*height];
                     cpu.getPixels(pixels,0,360,0,0,360,height);
                     cpu.recycle();
-                    Engine e=Engine.scan(pixels,height,height*a/100,height*b/100,height*c/100);
+                    Engine e=Engine.scan(pixels,height,height*a/100,height*b/100,Math.min(height*c/100,cut*360/w));
                     ui.post(()->{if(token==epoch)act(e,w,h);});
                 }catch(RuntimeException ex){onFailure(-1);}
             }
@@ -127,21 +144,30 @@ public class Pilot extends AccessibilityService {
     boolean stable(String key){
         if(!last.equals(key)){last=key;repeats=1;schedule(650);return false;}
         if(++repeats>6 || ++turns>400){pause("반복 보호");return false;}
+        if(repeats%2!=0){schedule(650);return false;}
         return true;
     }
     void act(Engine e,int w,int h){
         Guard g=inspect();
         if(g==null)return;
+        if(g.display.width()!=w || g.display.height()!=h){pause("화면 크기 변경");return;}
+        if(!e.reason().isEmpty()){fail(e.reason());return;}
+        if(e.bottom*w/360>controlTop()){pause("제어창 겹침");return;}
+        errors=0;
         status.setText((touch?"자동":"관찰")+" "+e.screws.size()+" / "+e.free);
         if(!touch){schedule(1700);return;}
         if(g.next!=null){
-            if(!stable("next"))return;
+            Rect r=new Rect();
+            g.next.getBoundsInScreen(r);
+            if(r.isEmpty() || r.left<0 || r.right>w || r.top<e.top*w/360 || r.bottom>e.bottom*w/360){
+                pause("버튼 범위 밖");return;
+            }
+            if(!stable("next"+r.toShortString()))return;
             if(g.next.performAction(AccessibilityNodeInfo.ACTION_CLICK)) schedule(2600);
             else fail();
             return;
         }
-        if(!e.board() || e.screws.isEmpty()){fail();return;}
-        errors=0;
+
         Engine.Screw s=e.choose();
         Path path=new Path();
         if(s!=null){
@@ -149,7 +175,7 @@ public class Pilot extends AccessibilityService {
             path.moveTo(s.x*w/360f,s.y*w/360f);
         }else{
             if(!stable("rotate"))return;
-            float y=h*(slot+end)/200f;
+            float y=(e.top+e.bottom)*w/720f;
             path.moveTo(w*.32f,y);path.lineTo(w*.68f,y);
         }
         GestureDescription gesture=new GestureDescription.Builder()
