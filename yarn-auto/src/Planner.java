@@ -4,14 +4,17 @@ import java.util.*;
 
 final class Planner {
     static final class Move {
-        final int cell,color;
+        final int cell,color,spool,quantity;
         final int[] cells;
-        Move(int cell,int color,int[] cells){this.cell=cell;this.color=color;this.cells=cells;}
+        Move(int cell,int color,int[] cells){this(cell,color,cells,-1,cells.length);}
+        Move(int cell,int color,int[] cells,int spool,int quantity){
+            this.cell=cell;this.color=color;this.cells=cells;this.spool=spool;this.quantity=quantity;
+        }
     }
     static void neighbors(int cell,int[] out){
         int x=cell%Engine.SIDE,y=cell/Engine.SIDE;
         out[0]=x==0?-1:cell-1;out[1]=x==Engine.SIDE-1?-1:cell+1;
-        out[2]=y==0?-1:cell-Engine.SIDE;out[3]=y==Engine.SIDE-1?-1:cell+Engine.SIDE;
+        out[2]=y==0?-1:cell-Engine.SIDE;out[3]=y==Engine.ROWS-1?-1:cell+Engine.SIDE;
     }
     static boolean edge(int cell){
         return cell%Engine.SIDE==0 || cell%Engine.SIDE==Engine.SIDE-1 ||
@@ -49,6 +52,43 @@ final class Planner {
             if(tap>=0)options.add(new Move(tap,color,Arrays.copyOf(queue,end)));
         }
         return options;
+    }
+    static Move spoolPlan(Engine frame,BitSet failed){
+        if(!frame.ready())return null;
+        // Front-column identities are tracked separately, even for identical colours.
+        int usable=0;
+        for(int id=0;id<frame.columns;id++){
+            if(frame.spoolColors[id]>=0 && frame.amounts[id]>0 && !frame.linked(id) && !failed.get(id))usable|=1<<id;
+        }
+        return search(frame,frame.tiles,usable,Integer.bitCount(usable),new HashMap<>()).first;
+    }
+    private static final class Forecast {
+        final Move first;
+        final int score;
+        Forecast(Move first,int score){this.first=first;this.score=score;}
+    }
+    private static Forecast search(Engine frame,int[] board,int usable,int depth,Map<String,Forecast> cache){
+        if(depth==0 || usable==0)return new Forecast(null,0);
+        String key=usable+":"+Arrays.toString(board);
+        Forecast saved=cache.get(key);
+        if(saved!=null)return saved;
+        Forecast best=new Forecast(null,0);
+        for(int id=0;id<frame.columns;id++)if((usable&(1<<id))!=0){
+            int color=frame.spoolColors[id],quantity=frame.amounts[id],count=0;
+            List<Move> groups=moves(board,1<<color,new BitSet());
+            for(Move group:groups)count+=group.cells.length;
+            if(count<quantity)continue;
+            int[] selected=new int[quantity],next=board.clone();
+            int at=0;
+            for(Move group:groups)for(int index:group.cells)if(at<quantity){
+                selected[at++]=index;next[index]=Engine.EMPTY;
+            }
+            int following=search(frame,next,usable&~(1<<id),depth-1,cache).score;
+            int score=200+quantity+following*3/4;
+            if(score>best.score)best=new Forecast(new Move(selected[0],color,selected,id,quantity),score);
+        }
+        cache.put(key,best);
+        return best;
     }
     static final class Branch {
         final int[] grid;

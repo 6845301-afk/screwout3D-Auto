@@ -32,7 +32,7 @@ public class Main extends Activity {
         page.setPadding(42,100,42,120);
         scroll.addView(page);
         setContentView(scroll);
-        label("Yarn Auto 0.1.0 · 실험판");
+        label("Yarn Auto 0.1.1 · 실험판");
         label("Yarn Loop 화면을 읽어 안전한 실 제거를 시도합니다. 자동 조작은 실기기 미검증입니다. 학습 기록은 선택한 경우에만 이 기기에 저장됩니다.");
         List<String> names=new ArrayList<>(), ids=new ArrayList<>();
         for(ResolveInfo r:getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
@@ -47,11 +47,17 @@ public class Main extends Activity {
         page.addView(game);
         game.setSelection(Math.max(0,ids.indexOf(prefs.getString("game",""))));
         CheckBox touch=new CheckBox(this);
-        touch.setText("자동 터치 허용 (해제 시 관찰만)");
+        touch.setText("실패 자동 선택 허용 (실험 기능)");
         page.addView(touch);
         CheckBox collect=new CheckBox(this);
         collect.setText("학습 기록 · 게임 화면과 조작 진단 저장");
         page.addView(collect);
+        CheckBox debug=new CheckBox(this);
+        debug.setText("디버그 · 판독 항목과 다음 조작 표시");
+        page.addView(debug);
+        TextView usage=new TextView(this);
+        page.addView(usage);
+        updateUsage(usage);
         button("학습 데이터 ZIP 내보내기").setOnClickListener(v->{
             if(Pilot.live!=null)Pilot.live.pause("내보내기");
             Intent export=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -64,7 +70,7 @@ public class Main extends Activity {
             .setPositiveButton("삭제",(dialog,which)->{
                 if(Pilot.live!=null)Pilot.live.pause("기록 삭제");
                 new Thread(()->{
-                    try{Recording.clear(new java.io.File(getFilesDir(),"training"));}
+                    try{Recording.clear(new java.io.File(getFilesDir(),"training"));runOnUiThread(()->updateUsage(usage));}
                     catch(java.io.IOException ex){runOnUiThread(()->label("일부 기록을 삭제하지 못했습니다."));}
                 }).start();
             }).show());
@@ -77,7 +83,7 @@ public class Main extends Activity {
                 if(launch==null) throw new IllegalArgumentException();
                 if(Pilot.live==null){label("접근성에서 Yarn Auto를 활성화하세요.");return;}
                 prefs.edit().putString("game",id).apply();
-                Pilot.live.arm(id,touch.isChecked(),collect.isChecked());
+                Pilot.live.arm(id,touch.isChecked(),collect.isChecked(),debug.isChecked());
                 startActivity(launch);
             }catch(IllegalArgumentException ex){label("설치된 Yarn Loop를 선택하세요.");}
         });
@@ -92,6 +98,13 @@ public class Main extends Activity {
                 Recording.export(new java.io.File(getFilesDir(),"training"),out);
                 runOnUiThread(()->label("학습 ZIP을 저장했습니다."));
             }catch(java.io.IOException ex){runOnUiThread(()->label("ZIP을 저장하지 못했습니다."));}
+        }).start();
+    }
+    private void updateUsage(TextView usage){
+        new Thread(()->{
+            long size=Recording.size(new java.io.File(getFilesDir(),"training"));
+            runOnUiThread(()->usage.setText(String.format(Locale.ROOT,"학습 기록 %.1f / %d MiB",
+                size/1048576.0,Recording.limit()/1048576)));
         }).start();
     }
 }

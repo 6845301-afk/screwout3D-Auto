@@ -9,7 +9,7 @@ if [[ ${YARN_ECJ:-0} == 1 ]] || ! command -v javac >/dev/null; then compiler=(ja
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 mkdir -p "$out/classes" "$out/test" build
-"${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -d "$out/test" src/Engine.java src/Planner.java tests/*.java
+"${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -d "$out/test" src/Engine.java src/Digits.java src/Planner.java tests/*.java
 java -ea -cp "$out/test" auto.yarn.Check
 if [[ -n ${1:-} ]]; then java -ea -Djava.awt.headless=true -cp "$out/test" auto.yarn.Replay "$1"; fi
 "$bt/aapt2" compile --dir res -o "$out/res.zip"
