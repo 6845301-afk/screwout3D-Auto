@@ -184,7 +184,7 @@ final class Engine {
         for(int a:room) n+=a;
         return slots==5 && trays>0 && n>0 && n<=12;
     }
-    // Simulate up to three visible moves. Unknown replacement trays are never assumed.
+    // Simulate visible moves within a bounded search budget.
     Screw choose(){return choose(Collections.emptyList(),true);}
     Screw choose(List<Screw> blocked,boolean allowSpare){
         if(!board() || free<1)return null;
@@ -194,13 +194,18 @@ final class Engine {
                 options.add(s);
         options.sort((a,b)->Integer.compare((bin(b.color)>=0?100:0)+b.quality,(bin(a.color)>=0?100:0)+a.quality));
         if(options.size()>12)options=options.subList(0,12);
+        int depth=searchDepth(options.size(),free);
         int highest=Integer.MIN_VALUE;
         Screw best=null;
         for(int i=0;i<options.size();i++){
-            int score=value(options,i,0,free,3);
+            int score=value(options,i,0,free,depth);
             if(score>highest){highest=score;best=options.get(i);}
         }
         return best;
+    }
+    static int searchDepth(int candidates,int empty){
+        if(candidates<=5)return Math.min(candidates,empty<=2?5:4);
+        return candidates<=9?3:2;
     }
     private int value(List<Screw> options,int i,int used,int empty,int depth){
         Screw s=options.get(i);

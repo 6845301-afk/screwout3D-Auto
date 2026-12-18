@@ -164,10 +164,22 @@ final class Navigator {
             if((view.tried&(1<<d))!=0)continue;
             Move move=swipe(e,d);
             int score=32*(success[d]+1)/(success[d]+failure[d]+2)-i;
+            if(move!=null && !view.observed.isEmpty())score+=information(e,move);
             if(move!=null && score>bestScore){best=move;bestScore=score;bestDirection=d;}
         }
         if(best!=null){cursor=bestDirection;return best;}
         report="안전 경로 없음";return null;
+    }
+    // Prefer turning across the foreground silhouette into a less observed edge.
+    int information(Engine e,Move move){
+        int start=0,end=0;
+        for(int index=0;index<e.grid.length;index++){
+            if(Engine.sky(e.grid[index]))continue;
+            int x=Engine.gx(index),y=e.gy(index);
+            if(Math.abs(x-move.x)<42 && Math.abs(y-move.y)<42)start++;
+            if(Math.abs(x-move.u)<42 && Math.abs(y-move.v)<42)end++;
+        }
+        return Math.max(-8,Math.min(8,(start-end)/6));
     }
     Move swipe(Engine e,int d){
         int dx=DIR[d][0],dy=DIR[d][1];

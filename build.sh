@@ -5,7 +5,7 @@ bt=$sdk/build-tools/35.0.0
 jar=$sdk/platforms/android-35/android.jar
 if [[ -f "$sdk/android-35/android.jar" ]]; then bt=$sdk/android-15; jar=$sdk/android-35/android.jar; fi
 compiler=(javac)
-if ! command -v javac >/dev/null; then compiler=(java -jar "$sdk/ecj.jar"); fi
+if [[ ${SCREW_ECJ:-0} == 1 ]] || ! command -v javac >/dev/null; then compiler=(java -jar "$sdk/ecj.jar"); fi
 out=$(mktemp -d)
 mkdir -p "$out/classes" "$out/test" build
 "${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -d "$out/test" src/Engine.java src/Navigator.java tests/*.java

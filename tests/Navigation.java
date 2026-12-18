@@ -92,5 +92,6 @@ final class Navigation {
         check(home.screws.isEmpty() && navigation.swipe(home,0)!=null,"empty visible angle can be explored");
         a.slots=4;
         check(n.plan(a)==null,"invalid HUD prohibits swipe");
+        check(Engine.searchDepth(4,2)==4 && Engine.searchDepth(12,5)==2,"search depth adapts within budget");
     }
 }

@@ -17,13 +17,30 @@ public class Pilot extends AccessibilityService {
     LinearLayout bar;
     Marks marks;
     Navigator nav;
+    Recording recording;
+    boolean collect;
+    String image;
+    Engine manualPrevious;
+    String clickBounds="";
+    void log(String event,Engine frame,Navigator.Move move,String outcome){
+        if(recording==null)return;
+        try{recording.note(event,image,frame,move,outcome);}
+        catch(java.io.IOException ex){recording=null;pause("학습 저장 중지");}
+    }
     TextView status;
     String game,last="";
     int box,slot,end,epoch,errors,turns,repeats;
     boolean active,touch;
     public void onServiceConnected(){ live=this; }
     public void onAccessibilityEvent(AccessibilityEvent event){
-        if(active && !target(getRootInActiveWindow())) pause("게임 이탈");
+        if(!active)return;
+        if(!target(getRootInActiveWindow())){pause("게임 이탈");return;}
+        if(recording!=null && !touch && event.getEventType()==AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            game.contentEquals(String.valueOf(event.getPackageName())) && event.getSource()!=null){
+            Rect bounds=new Rect();
+            event.getSource().getBoundsInScreen(bounds);
+            clickBounds=bounds.flattenToString();
+        }
     }
     public void onInterrupt(){pause("중단");}
     public void onDestroy(){stop();live=null;worker.shutdown();super.onDestroy();}
@@ -38,8 +55,9 @@ public class Pilot extends AccessibilityService {
         b.setOnClickListener(v->action.run());
         bar.addView(b);
     }
-    void arm(String id,int a,int b,int c,boolean allow,boolean debug){
+    void arm(String id,int a,int b,int c,boolean allow,boolean debug,boolean collect){
         stop();
+        this.collect=collect;
         game=id;box=a;slot=b;end=c;touch=allow;
         if(debug){
             marks=new Marks(this);
@@ -61,6 +79,9 @@ public class Pilot extends AccessibilityService {
         add("시작",()->{
             if(active)return;
             nav=new Navigator();loadExperience();previous=null;unstable=flicker=0;
+            image=null;manualPrevious=null;clickBounds="";
+            recording=collect?new Recording(new java.io.File(getFilesDir(),"training"),touch):null;
+            log("session_start",null,null,"");
             playedBoard=false;stageClicked=false;
             active=true;errors=turns=repeats=0;last="";
             schedule(400);
@@ -74,7 +95,12 @@ public class Pilot extends AccessibilityService {
         getSystemService(WindowManager.class).addView(bar,lp);
     }
     void pause(String msg){
+        boolean wasActive=active;
         active=false;epoch++;
+        Recording finished=recording;
+        recording=null;
+        if(wasActive && finished!=null)try{finished.note("session_stop",null,null,null,msg);}
+        catch(java.io.IOException ignored){}
         if(marks!=null)marks.setVisibility(View.INVISIBLE);
         ui.removeCallbacksAndMessages(null);
         if(status!=null)status.setText(msg);
@@ -154,7 +180,9 @@ public class Pilot extends AccessibilityService {
                     cpu.getPixels(pixels,0,360,0,0,360,height);
                     cpu.recycle();
                     Engine e=Engine.scan(pixels,height,height*a/100,height*b/100,Math.min(height*c/100,cut*360/w));
-                    ui.post(()->{if(token==epoch)act(e,w,h);});
+                    int safeBottom=Math.max(0,Math.min(height*90/100,cut*360/w));
+                    java.util.Arrays.fill(pixels,safeBottom*360,pixels.length,0xff000000);
+                    ui.post(()->{if(token==epoch)act(e,w,h,pixels,height);});
                 }catch(RuntimeException ex){onFailure(-1);}
             }
         });
@@ -200,6 +228,8 @@ public class Pilot extends AccessibilityService {
         if(!guard.next.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
             pause("스테이지 버튼 실패");return true;
         }
+        log("stage_button",frame,null,"clicked");
+        if(!active)return true;
         stageClicked=true;
         previous=null;
         nav.pending=null;
@@ -209,14 +239,41 @@ public class Pilot extends AccessibilityService {
     }
     Engine previous;
     int unstable;
-    void act(Engine e,int w,int h){
+    void act(Engine e,int w,int h,int[] pixels,int height){
         Guard g=inspect();
         if(g==null)return;
         if(g.display.width()!=w || g.display.height()!=h){pause("화면 크기 변경");return;}
+        image=null;
+        if(recording!=null && (e.board() || touch && playedBoard && g.next!=null)){
+            Recording current=recording;
+            int token=epoch;
+            worker.execute(()->{
+                try{
+                    String saved=Recording.save(current,pixels,height);
+                    ui.post(()->{
+                        if(token!=epoch)return;
+                        image=saved;
+                        analyze(e,w,h);
+                    });
+                }catch(java.io.IOException ex){ui.post(()->{if(token==epoch)pause("학습 용량·저장 확인");});}
+            });
+            return;
+        }
+        analyze(e,w,h);
+    }
+    void analyze(Engine e,int w,int h){
+        Guard g=inspect();
+        if(g==null)return;
         if(touch && g.next!=null && transition(g,e,w))return;
         last="";
-        if(!e.board()){previous=null;fail(e.reason());return;}
+        if(!e.board()){
+            previous=null;manualPrevious=null;clickBounds="";
+            if(recording!=null && !touch){status.setText("게임판 대기");schedule(1300);return;}
+            fail(e.reason());return;
+        }
         if(stageClicked){
+            log("board_after_transition",e,null,"observed");
+            if(!active)return;
             int totalAttempts=nav.attempts+1;
             nav=new Navigator();loadExperience();nav.attempts=totalAttempts;
             stageClicked=false;
@@ -229,8 +286,20 @@ public class Pilot extends AccessibilityService {
             marks.invalidate();
         }
         if(!touch){
+            if(recording!=null){
+                String outcome="observed";
+                if(manualPrevious!=null){
+                    boolean hud=!java.util.Arrays.equals(manualPrevious.room,e.room) || manualPrevious.free!=e.free;
+                    if(hud)outcome="hud_changed";
+                    else if(Navigator.delta(manualPrevious.grid,e.grid)>=24)outcome="scene_changed";
+                }
+                log("sample",e,null,outcome);
+                if(!clickBounds.isEmpty()){log("accessibility_click_bounds",null,null,clickBounds);clickBounds="";}
+                if(!active)return;
+                manualPrevious=e;
+            }
             status.setText("관찰 "+e.screws.size()+" / "+e.free);
-            schedule(1700);return;
+            schedule(recording!=null?700:1700);return;
         }
         Engine prior=previous;
         previous=e;
@@ -247,11 +316,16 @@ public class Pilot extends AccessibilityService {
             schedule(650);return;
         }
         playedBoard=true;
-        boolean hadPending=nav.pending!=null;
+        Navigator.Move pending=nav.pending;
+        boolean hadPending=pending!=null;
         if(!nav.verify(e)){
             status.setText(nav.report);schedule(820);return;
         }
-        if(hadPending)saveExperience();
+        if(hadPending){
+            log("result",e,pending,nav.report);
+            if(!active)return;
+            saveExperience();
+        }
         Navigator.Move move=nav.plan(e);
         if(move==null){pause(nav.report);return;}
         Engine.Screw s=move.screw;
@@ -272,6 +346,8 @@ public class Pilot extends AccessibilityService {
             .addStroke(new GestureDescription.StrokeDescription(path,0,move.ms)).build();
         if(!dispatchGesture(gesture,null,null)){pause("제스처 거부");return;}
         nav.sent(e,move);
+        log("action",e,move,"dispatched");
+        if(!active)return;
         previous=null;
         schedule(getSystemService(PowerManager.class).isPowerSaveMode()?2400:1250);
     }
