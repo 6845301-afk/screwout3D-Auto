@@ -1,0 +1,68 @@
+name: Arrows Auto Android
+on:
+  push:
+    tags: ['arrows-v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ARROWS_SDK: /tmp/arrows-sdk
+      ARROWS_ECJ: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/arrows-sdk
+          key: arrows-sdk-linux-v1
+      - run: cd arrows-auto && bash sdk.sh
+      - run: cd arrows-auto && bash build.sh
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/arrows-v')
+        with:
+          ref: release-apks
+          path: signed-release
+          persist-credentials: false
+      - name: Verify release signing identity and payload
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/arrows-v')
+        run: |
+          set -euo pipefail
+          signed="signed-release/$GITHUB_REF_NAME/ArrowsAuto.apk"
+          output=$("$ARROWS_SDK/android-15/apksigner" verify --verbose --print-certs "$signed")
+          echo "$output"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: a10ff5910ce7350be5aa02f384fadf206504c48dfd483c6af7080c89bd43c441' <<< "$output"
+          grep -Fx 'Number of signers: 1' <<< "$output"
+          "$ARROWS_SDK/android-15/zipalign" -c 4 "$signed"
+          python3 arrows-auto/tools/verify_payload.py arrows-auto/build/unsigned.apk "$signed"
+          cp "$signed" arrows-auto/build/ArrowsAuto.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArrowsAuto-test
+          path: arrows-auto/build/ArrowsAuto.apk
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/arrows-v')
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ArrowsAuto-test
+      - name: Publish verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum ArrowsAuto.apk > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ArrowsAuto.apk SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "Arrows Auto $GITHUB_REF_NAME · 실험판" \
+            --notes "Android 11 이상. 이미지 처리 및 충돌 시뮬레이션을 포함한 실험판입니다. 실제 화면 원본과 휴대폰 플레이는 미검증입니다. arrows-auto/README.md를 참조하세요."

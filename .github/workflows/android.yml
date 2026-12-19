@@ -1,5 +1,18 @@
 name: Android
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths-ignore:
+      - 'arrows-auto/**'
+      - '.github/workflows/arrows-android.yml'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths-ignore:
+      - 'arrows-auto/**'
+      - '.github/workflows/arrows-android.yml'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
